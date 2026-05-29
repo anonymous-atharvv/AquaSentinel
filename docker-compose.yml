@@ -1,0 +1,110 @@
+version: "3.9"
+
+services:
+  # ── API Server ──────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - MQTT_HOST=mqtt
+      - DEBUG=false
+      - ENABLE_MQTT=true
+      - ALERT_WEBHOOK=${ALERT_WEBHOOK:-}
+      - SLACK_WEBHOOK=${SLACK_WEBHOOK:-}
+      - TWILIO_SID=${TWILIO_SID:-}
+      - TWILIO_TOKEN=${TWILIO_TOKEN:-}
+      - ALERT_PHONES=${ALERT_PHONES:-}
+    depends_on:
+      - mqtt
+      - influxdb
+      - redis
+    volumes:
+      - model_data:/app/models_saved
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── MQTT Broker (IoT backbone) ───────────────────────────
+  mqtt:
+    image: eclipse-mosquitto:2.0
+    ports:
+      - "1883:1883"
+      - "9001:9001"    # WebSocket port for browser clients
+    volumes:
+      - ./infra/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - mqtt_data:/mosquitto/data
+      - mqtt_log:/mosquitto/log
+    restart: unless-stopped
+
+  # ── InfluxDB (Time Series) ───────────────────────────────
+  influxdb:
+    image: influxdb:2.7
+    ports:
+      - "8086:8086"
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=aquasentinel
+      - DOCKER_INFLUXDB_INIT_PASSWORD=aquasentinel_secret
+      - DOCKER_INFLUXDB_INIT_ORG=aquasentinel
+      - DOCKER_INFLUXDB_INIT_BUCKET=sensor_data
+      - DOCKER_INFLUXDB_INIT_RETENTION=30d
+    volumes:
+      - influx_data:/var/lib/influxdb2
+    restart: unless-stopped
+
+  # ── Redis (Caching + Pub/Sub) ────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+  # ── Dashboard (React Frontend) ───────────────────────────
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_URL=http://localhost:8000
+      - VITE_WS_URL=ws://localhost:8000/ws/live
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # ── Grafana (Optional: ops monitoring) ──────────────────
+  grafana:
+    image: grafana/grafana:10.4.0
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - influxdb
+    restart: unless-stopped
+    profiles:
+      - monitoring
+
+volumes:
+  model_data:
+  mqtt_data:
+  mqtt_log:
+  influx_data:
+  redis_data:
+  grafana_data:

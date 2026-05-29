@@ -1,0 +1,12 @@
+{
+  "name": "aquasentinel-landing",
+  "version": "1.0.0",
+  "description": "AquaSentinel — AI-Powered Water Intelligence Platform",
+  "scripts": {
+    "dev": "npx serve .",
+    "build": "echo 'Static site — no build needed'",
+    "start": "npx serve ."
+  },
+  "author": "Atharv Maurya",
+  "license": "MIT"
+}
